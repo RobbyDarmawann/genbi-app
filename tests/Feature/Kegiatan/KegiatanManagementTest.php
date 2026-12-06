@@ -10,6 +10,7 @@ use App\Models\Kegiatan;
 use App\Models\KegiatanBobot;
 use App\Models\Kehadiran;
 use App\Models\Komsat;
+use App\Models\LokasiKegiatan;
 use App\Models\Mahasiswa;
 use App\Models\Pendaftaran;
 use App\Models\User;
@@ -277,6 +278,147 @@ describe('Creation and Validation', function () {
             'absensi_tutup_at',
             'kuota',
         ]);
+    });
+
+    test('rejects empty kegiatan create payload with explicit per-field Indonesian messages', function () {
+        $response = $this->actingAs($this->internal)->post(route('admin.kegiatan.store'), []);
+
+        $response->assertSessionHasErrors([
+            'judul' => 'Judul kegiatan wajib diisi.',
+            'lokasi_nama' => 'Nama lokasi pelaksanaan wajib diisi.',
+            'latitude' => 'Latitude lokasi wajib diisi.',
+            'longitude' => 'Longitude lokasi wajib diisi.',
+            'radius_m' => 'Radius geofence wajib diisi.',
+            'tanggal' => 'Tanggal kegiatan wajib diisi.',
+            'jam_mulai' => 'Jam mulai kegiatan wajib diisi.',
+            'jam_selesai' => 'Jam selesai kegiatan wajib diisi.',
+            'sesi_absensi' => 'Jadwal sesi absensi per hari wajib diisi.',
+        ]);
+        expect(Kegiatan::query()->count())->toBe(0);
+    });
+
+    test('rejects invalid radius values without clamping including when emptied alongside master lokasi', function (mixed $radius, string $expectedMessage) {
+        $lokasiMaster = LokasiKegiatan::factory()->create(['aktif' => true, 'radius_m' => 150]);
+
+        $response = $this->actingAs($this->internal)->post(route('admin.kegiatan.store'), [
+            'judul' => 'Kegiatan Uji Radius',
+            'lokasi_id' => $lokasiMaster->id,
+            'lokasi_nama' => 'Aula Utama',
+            'latitude' => 0.5435,
+            'longitude' => 123.0567,
+            'radius_m' => $radius,
+            'tanggal' => '2026-12-10',
+            'jam_mulai' => '08:00',
+            'jam_selesai' => '12:00',
+            'sesi_absensi' => [[
+                'tanggal' => '2026-12-10',
+                'jam_buka' => '07:30',
+                'jam_tutup' => '12:30',
+            ]],
+        ]);
+
+        $response->assertSessionHasErrors(['radius_m' => $expectedMessage]);
+        expect(Kegiatan::query()->count())->toBe(0);
+    })->with([
+        'negative radius' => [-5, 'Radius geofence harus berada antara 10 sampai 1.000 meter.'],
+        'zero radius' => [0, 'Radius geofence harus berada antara 10 sampai 1.000 meter.'],
+        'below minimum' => [9, 'Radius geofence harus berada antara 10 sampai 1.000 meter.'],
+        'above maximum' => [1001, 'Radius geofence harus berada antara 10 sampai 1.000 meter.'],
+        'explicit empty string' => ['', 'Radius geofence wajib diisi.'],
+        'non-integer text' => ['abc', 'Radius geofence harus berupa bilangan bulat.'],
+    ]);
+
+    test('rejects inverted or equal activity and session times with explicit messages', function (string $jamMulai, string $jamSelesai) {
+        $response = $this->actingAs($this->internal)->post(route('admin.kegiatan.store'), [
+            'judul' => 'Kegiatan Jam Terbalik',
+            'lokasi_nama' => 'Aula UNG',
+            'latitude' => 0.5435,
+            'longitude' => 123.0567,
+            'radius_m' => 100,
+            'tanggal' => '2026-12-10',
+            'jam_mulai' => $jamMulai,
+            'jam_selesai' => $jamSelesai,
+            'sesi_absensi' => [[
+                'tanggal' => '2026-12-10',
+                'jam_buka' => '14:00',
+                'jam_tutup' => '10:00',
+            ]],
+        ]);
+
+        $response->assertSessionHasErrors([
+            'jam_selesai' => 'Jam selesai harus setelah jam mulai.',
+            'sesi_absensi.0.jam_tutup' => 'Jam tutup absensi harus setelah jam buka absensi.',
+        ]);
+        expect(Kegiatan::query()->count())->toBe(0);
+    })->with([
+        'jam selesai lebih awal' => ['14:00', '10:00'],
+        'jam selesai sama dengan jam mulai' => ['10:00', '10:00'],
+    ]);
+
+    test('updating kegiatan reports inverted time and session errors alongside radius errors without silencing them', function () {
+        $kegiatan = Kegiatan::factory()->create([
+            'status' => StatusKegiatan::Draft,
+            'dibuat_oleh' => $this->internal->id,
+            'judul' => 'Judul Semula',
+            'radius_m' => 100,
+            'tanggal' => '2026-12-10',
+            'jam_mulai' => '08:00:00',
+            'jam_selesai' => '12:00:00',
+            'absensi_buka_at' => '2026-12-10 07:30:00',
+            'absensi_tutup_at' => '2026-12-10 12:30:00',
+        ]);
+
+        $response = $this->actingAs($this->internal)->put(route('admin.kegiatan.update', $kegiatan), [
+            'judul' => 'Judul Tidak Tersimpan',
+            'lokasi_nama' => 'Aula UNG',
+            'latitude' => 0.5435,
+            'longitude' => 123.0567,
+            'radius_m' => -5,
+            'tanggal' => '2026-12-10',
+            'tanggal_selesai' => '2026-12-10',
+            'jam_mulai' => '15:00',
+            'jam_selesai' => '09:00',
+            'sesi_absensi' => [[
+                'tanggal' => '2026-12-10',
+                'jam_buka' => '15:00',
+                'jam_tutup' => '09:00',
+            ]],
+            'status' => 'draft',
+            'bobot' => ['peserta' => -1],
+        ]);
+
+        $response->assertSessionHasErrors([
+            'radius_m' => 'Radius geofence harus berada antara 10 sampai 1.000 meter.',
+            'jam_selesai' => 'Jam selesai harus setelah jam mulai.',
+            'sesi_absensi.0.jam_tutup' => 'Jam tutup absensi harus setelah jam buka absensi.',
+            'bobot.peserta' => 'Bobot poin peserta minimal 0.',
+        ]);
+        expect($kegiatan->fresh()->judul)->toBe('Judul Semula')
+            ->and($kegiatan->fresh()->radius_m)->toBe(100);
+    });
+
+    test('rejects inverted session closing time on second day of multi-day kegiatan', function () {
+        $response = $this->actingAs($this->internal)->post(route('admin.kegiatan.store'), [
+            'judul' => 'Latihan Kepemimpinan Multi Hari',
+            'lokasi_nama' => 'Camp Bone Bolango',
+            'latitude' => 0.5435,
+            'longitude' => 123.0567,
+            'radius_m' => 150,
+            'tanggal' => '2026-12-10',
+            'tanggal_selesai' => '2026-12-11',
+            'jam_mulai' => '14:00',
+            'jam_selesai' => '12:00',
+            'sesi_absensi' => [
+                ['tanggal' => '2026-12-10', 'jam_buka' => '13:30', 'jam_tutup' => '17:00'],
+                ['tanggal' => '2026-12-11', 'jam_buka' => '11:00', 'jam_tutup' => '08:00'],
+            ],
+        ]);
+
+        $response->assertSessionHasErrors([
+            'sesi_absensi.1.jam_tutup' => 'Jam tutup absensi harus setelah jam buka absensi.',
+        ]);
+        $response->assertSessionDoesntHaveErrors(['jam_selesai']);
+        expect(Kegiatan::query()->count())->toBe(0);
     });
 });
 

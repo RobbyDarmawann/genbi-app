@@ -10,6 +10,7 @@ use App\Http\Requests\Mahasiswa\SubmitAttendanceRequest;
 use App\Models\Kegiatan;
 use App\Models\Kehadiran;
 use App\Models\Mahasiswa;
+use App\Models\SesiAbsensi;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -48,18 +49,19 @@ class AbsensiController extends Controller
             ->whereDate('tanggal', $today)
             ->first();
 
+        $sesiBerikutnya = $sesiHariIni === null
+            ? $kegiatan->sesiAbsensi()
+                ->whereDate('tanggal', '>', $today)
+                ->orderBy('jam_buka')
+                ->first()
+            : null;
+
         $existingKehadiran = $pendaftaran->kehadiran
             ->first(fn ($k) => $k->tanggal->toDateString() === $today);
         $existingPoin = $existingKehadiran?->poinTransaksi;
 
-        $sesiHariIniData = $sesiHariIni === null ? null : [
-            'id' => $sesiHariIni->id,
-            'tanggal' => $sesiHariIni->tanggal->toDateString(),
-            'jam_buka' => substr($sesiHariIni->jam_buka, 0, 5),
-            'jam_tutup' => substr($sesiHariIni->jam_tutup, 0, 5),
-            'buka_at' => $sesiHariIni->bukaAt()->toIso8601String(),
-            'tutup_at' => $sesiHariIni->tutupAt()->toIso8601String(),
-        ];
+        $sesiHariIniData = $this->serializeSesiAbsensi($sesiHariIni);
+        $sesiBerikutnyaData = $this->serializeSesiAbsensi($sesiBerikutnya);
 
         return Inertia::render('mahasiswa/kehadiran/checkin', [
             'kegiatan' => [
@@ -77,6 +79,7 @@ class AbsensiController extends Controller
                 'radius_m' => $kegiatan->radius_m,
                 'bobot_poin' => $bobotPoin,
                 'sesi_hari_ini' => $sesiHariIniData,
+                'sesi_berikutnya' => $sesiBerikutnyaData,
             ],
             'pendaftaran' => [
                 'id' => $pendaftaran->id,
@@ -140,5 +143,24 @@ class AbsensiController extends Controller
         }
 
         return to_route('mahasiswa.absensi.form', $kegiatan);
+    }
+
+    /**
+     * @return array{id: int, tanggal: string, jam_buka: string, jam_tutup: string, buka_at: string, tutup_at: string}|null
+     */
+    private function serializeSesiAbsensi(?SesiAbsensi $sesi): ?array
+    {
+        if ($sesi === null) {
+            return null;
+        }
+
+        return [
+            'id' => $sesi->id,
+            'tanggal' => $sesi->tanggal->toDateString(),
+            'jam_buka' => substr($sesi->jam_buka, 0, 5),
+            'jam_tutup' => substr($sesi->jam_tutup, 0, 5),
+            'buka_at' => $sesi->bukaAt()->toIso8601String(),
+            'tutup_at' => $sesi->tutupAt()->toIso8601String(),
+        ];
     }
 }

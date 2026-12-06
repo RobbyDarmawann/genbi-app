@@ -1,7 +1,8 @@
 import { Form, Head, router } from '@inertiajs/react';
 import { ArrowDown, ArrowUp, Pencil, Plus, Search, Trash2 } from 'lucide-react';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useRef, useState } from 'react';
 import KepengurusanController from '@/actions/App/Http/Controllers/Admin/KepengurusanController';
+import AlertError from '@/components/alert-error';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import {
@@ -100,6 +101,27 @@ export default function KepengurusanIndex({
     const [deleteTarget, setDeleteTarget] = useState<KepengurusanItem | null>(
         null,
     );
+    const dialogFormContainerRef = useRef<HTMLDivElement | null>(null);
+
+    const handleDialogFormError = () => {
+        window.requestAnimationFrame(() => {
+            const firstInvalid =
+                dialogFormContainerRef.current?.querySelector<HTMLElement>(
+                    '[aria-invalid="true"], [data-slot="input-error"], [role="alert"]',
+                );
+            firstInvalid?.scrollIntoView({
+                behavior: 'smooth',
+                block: 'center',
+            });
+            if (
+                firstInvalid instanceof HTMLInputElement ||
+                firstInvalid instanceof HTMLSelectElement ||
+                firstInvalid instanceof HTMLTextAreaElement
+            ) {
+                firstInvalid.focus({ preventScroll: true });
+            }
+        });
+    };
 
     const komsatGroups = Object.entries(kepengurusan_grouped)
         .filter(([key]) => key.startsWith('komsat_'))
@@ -640,692 +662,937 @@ export default function KepengurusanIndex({
                             </DialogDescription>
                         </DialogHeader>
 
-                        {editing ? (
-                            <Form
-                                {...KepengurusanController.update.form(
-                                    editing.id,
-                                )}
-                                onSuccess={() => setDialogOpen(false)}
-                                className="space-y-4"
-                            >
-                                {({ processing, errors }) => (
-                                    <>
-                                        <div className="space-y-1.5">
-                                            <Label htmlFor="edit-periode">
-                                                Periode *
-                                            </Label>
-                                            <select
-                                                id="edit-periode"
-                                                name="periode_id"
-                                                defaultValue={
-                                                    editing.periode_id
-                                                }
-                                                className="h-11 w-full rounded-md border bg-background px-3 text-sm md:h-9"
-                                                required
-                                            >
-                                                {options.periode.map((p) => (
-                                                    <option
-                                                        key={p.id}
-                                                        value={p.id}
+                        <div ref={dialogFormContainerRef}>
+                            {editing ? (
+                                <Form
+                                    key={`edit-${editing.id}`}
+                                    {...KepengurusanController.update.form(
+                                        editing.id,
+                                    )}
+                                    noValidate
+                                    options={{ preserveScroll: true }}
+                                    onError={handleDialogFormError}
+                                    onSuccess={() => setDialogOpen(false)}
+                                    className="space-y-4"
+                                >
+                                    {({ processing, errors }) => {
+                                        const summaryErrors = Object.values(
+                                            errors,
+                                        ).filter((msg): msg is string =>
+                                            Boolean(msg),
+                                        );
+
+                                        return (
+                                            <>
+                                                {summaryErrors.length > 0 && (
+                                                    <AlertError
+                                                        title="Periksa kembali isian formulir berikut:"
+                                                        errors={summaryErrors}
+                                                    />
+                                                )}
+                                                <div className="space-y-1.5">
+                                                    <Label htmlFor="edit-periode">
+                                                        Periode *
+                                                    </Label>
+                                                    <select
+                                                        id="edit-periode"
+                                                        name="periode_id"
+                                                        defaultValue={
+                                                            editing.periode_id
+                                                        }
+                                                        aria-invalid={
+                                                            errors.periode_id
+                                                                ? true
+                                                                : undefined
+                                                        }
+                                                        className="h-11 w-full rounded-md border bg-background px-3 text-sm aria-invalid:border-destructive md:h-9"
+                                                        required
                                                     >
-                                                        {p.nama}{' '}
-                                                        {p.aktif
-                                                            ? '(Periode Aktif)'
-                                                            : ''}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                            <InputError
-                                                message={errors.periode_id}
-                                            />
-                                        </div>
-
-                                        <div className="space-y-2">
-                                            <Label>
-                                                Lingkup Kepengurusan *
-                                            </Label>
-                                            <div className="flex gap-4">
-                                                <label className="flex items-center gap-2 text-sm">
-                                                    <input
-                                                        type="radio"
-                                                        name="lingkup_radio"
-                                                        value="wilayah"
-                                                        checked={
-                                                            lingkupType ===
-                                                            'wilayah'
+                                                        {options.periode.map(
+                                                            (p) => (
+                                                                <option
+                                                                    key={p.id}
+                                                                    value={p.id}
+                                                                >
+                                                                    {p.nama}{' '}
+                                                                    {p.aktif
+                                                                        ? '(Periode Aktif)'
+                                                                        : ''}
+                                                                </option>
+                                                            ),
+                                                        )}
+                                                    </select>
+                                                    <InputError
+                                                        message={
+                                                            errors.periode_id
                                                         }
-                                                        onChange={() =>
-                                                            setLingkupType(
-                                                                'wilayah',
-                                                            )
-                                                        }
-                                                        className="text-primary"
                                                     />
-                                                    Tingkat Wilayah
-                                                </label>
-                                                <label className="flex items-center gap-2 text-sm">
-                                                    <input
-                                                        type="radio"
-                                                        name="lingkup_radio"
-                                                        value="komsat"
-                                                        checked={
-                                                            lingkupType ===
-                                                            'komsat'
-                                                        }
-                                                        onChange={() =>
-                                                            setLingkupType(
-                                                                'komsat',
-                                                            )
-                                                        }
-                                                        className="text-primary"
-                                                    />
-                                                    Komisariat (Komsat)
-                                                </label>
-                                            </div>
-                                        </div>
-
-                                        {lingkupType === 'komsat' && (
-                                            <div className="space-y-1.5">
-                                                <Label htmlFor="edit-komsat">
-                                                    Pilih Komsat *
-                                                </Label>
-                                                <select
-                                                    id="edit-komsat"
-                                                    name="komsat_id"
-                                                    value={selectedKomsatId}
-                                                    onChange={(e) =>
-                                                        setSelectedKomsatId(
-                                                            e.target.value,
-                                                        )
-                                                    }
-                                                    className="h-11 w-full rounded-md border bg-background px-3 text-sm md:h-9"
-                                                    required={
-                                                        lingkupType === 'komsat'
-                                                    }
-                                                >
-                                                    <option value="">
-                                                        Pilih Komsat...
-                                                    </option>
-                                                    {options.komsat.map((k) => (
-                                                        <option
-                                                            key={k.id}
-                                                            value={k.id}
-                                                        >
-                                                            Komsat {k.kode} -{' '}
-                                                            {k.nama}
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                                <InputError
-                                                    message={errors.komsat_id}
-                                                />
-                                            </div>
-                                        )}
-                                        {lingkupType === 'wilayah' && (
-                                            <input
-                                                type="hidden"
-                                                name="komsat_id"
-                                                value=""
-                                            />
-                                        )}
-
-                                        <div className="space-y-1.5">
-                                            <Label htmlFor="edit-mahasiswa">
-                                                Tautkan Mahasiswa Terdaftar
-                                                (Opsional)
-                                            </Label>
-                                            <select
-                                                id="edit-mahasiswa"
-                                                name="mahasiswa_id"
-                                                value={selectedMahasiswaId}
-                                                onChange={(e) =>
-                                                    handleMahasiswaChange(
-                                                        e.target.value,
-                                                    )
-                                                }
-                                                className="h-11 w-full rounded-md border bg-background px-3 text-sm md:h-9"
-                                            >
-                                                <option value="">
-                                                    Bukan Mahasiswa Terdaftar di
-                                                    Sistem
-                                                </option>
-                                                {options.mahasiswa.map((m) => (
-                                                    <option
-                                                        key={m.id}
-                                                        value={m.id}
-                                                    >
-                                                        {m.nama} ({m.nim} -
-                                                        Komsat {m.komsat})
-                                                    </option>
-                                                ))}
-                                            </select>
-                                            <InputError
-                                                message={errors.mahasiswa_id}
-                                            />
-                                        </div>
-
-                                        <div className="space-y-1.5">
-                                            <Label htmlFor="edit-nama">
-                                                Nama Tampil *
-                                            </Label>
-                                            <Input
-                                                id="edit-nama"
-                                                name="nama_tampil"
-                                                value={namaTampil}
-                                                onChange={(e) =>
-                                                    setNamaTampil(
-                                                        e.target.value,
-                                                    )
-                                                }
-                                                placeholder="Contoh: Fulan bin Fulan"
-                                                className="h-11 md:h-9"
-                                                required
-                                            />
-                                            <InputError
-                                                message={errors.nama_tampil}
-                                            />
-                                        </div>
-
-                                        <div className="space-y-1.5">
-                                            <Label htmlFor="edit-jabatan">
-                                                Jabatan *
-                                            </Label>
-                                            <Input
-                                                id="edit-jabatan"
-                                                name="jabatan"
-                                                defaultValue={editing.jabatan}
-                                                placeholder="Contoh: Ketua Wilayah, Sekretaris, Bendahara"
-                                                className="h-11 md:h-9"
-                                                required
-                                            />
-                                            <InputError
-                                                message={errors.jabatan}
-                                            />
-                                        </div>
-
-                                        <div className="grid grid-cols-2 gap-3">
-                                            <div className="space-y-1.5">
-                                                <Label htmlFor="edit-urutan">
-                                                    Urutan Tampil *
-                                                </Label>
-                                                <Input
-                                                    id="edit-urutan"
-                                                    name="urutan"
-                                                    type="number"
-                                                    min="0"
-                                                    defaultValue={
-                                                        editing.urutan
-                                                    }
-                                                    className="h-11 md:h-9"
-                                                    required
-                                                />
-                                                <InputError
-                                                    message={errors.urutan}
-                                                />
-                                            </div>
-                                            <div />
-                                        </div>
-
-                                        <div className="grid gap-3 sm:grid-cols-2">
-                                            <div className="space-y-1.5">
-                                                <Label htmlFor="edit-no-hp">
-                                                    Nomor HP/WhatsApp
-                                                </Label>
-                                                <Input
-                                                    id="edit-no-hp"
-                                                    name="no_hp"
-                                                    defaultValue={
-                                                        editing.no_hp ?? ''
-                                                    }
-                                                    placeholder="08..."
-                                                    className="h-11 md:h-9"
-                                                />
-                                                <InputError
-                                                    message={errors.no_hp}
-                                                />
-                                            </div>
-                                            <div className="space-y-1.5">
-                                                <Label htmlFor="edit-instagram">
-                                                    Instagram
-                                                </Label>
-                                                <Input
-                                                    id="edit-instagram"
-                                                    name="instagram"
-                                                    defaultValue={
-                                                        editing.instagram ?? ''
-                                                    }
-                                                    placeholder="@username"
-                                                    className="h-11 md:h-9"
-                                                />
-                                                <InputError
-                                                    message={errors.instagram}
-                                                />
-                                            </div>
-                                            <div className="space-y-1.5">
-                                                <Label htmlFor="edit-email">
-                                                    Email
-                                                </Label>
-                                                <Input
-                                                    id="edit-email"
-                                                    name="email"
-                                                    type="email"
-                                                    defaultValue={
-                                                        editing.email ?? ''
-                                                    }
-                                                    placeholder="nama@example.com"
-                                                    className="h-11 md:h-9"
-                                                />
-                                                <InputError
-                                                    message={errors.email}
-                                                />
-                                            </div>
-                                            <div className="space-y-1.5">
-                                                <Label htmlFor="edit-kontak">
-                                                    Kontak Lainnya
-                                                </Label>
-                                                <Input
-                                                    id="edit-kontak"
-                                                    name="kontak"
-                                                    defaultValue={
-                                                        editing.kontak ?? ''
-                                                    }
-                                                    className="h-11 md:h-9"
-                                                />
-                                                <InputError
-                                                    message={errors.kontak}
-                                                />
-                                            </div>
-                                        </div>
-
-                                        <div className="space-y-1.5">
-                                            <Label htmlFor="edit-foto">
-                                                Foto Pengurus (Opsional)
-                                            </Label>
-                                            {editing.foto_url && (
-                                                <div className="flex items-center gap-3 rounded-md border bg-muted/40 p-2">
-                                                    <img
-                                                        src={editing.foto_url}
-                                                        alt={`Foto ${editing.nama_tampil}`}
-                                                        className="size-12 rounded-full object-cover"
-                                                    />
-                                                    <span className="text-xs text-muted-foreground">
-                                                        Foto saat ini. Pilih
-                                                        file baru untuk
-                                                        mengganti.
-                                                    </span>
                                                 </div>
-                                            )}
-                                            <Input
-                                                id="edit-foto"
-                                                name="foto"
-                                                type="file"
-                                                accept="image/jpeg,image/png"
-                                                className="h-11 md:h-9"
-                                            />
-                                            <p className="text-xs text-muted-foreground">
-                                                Format JPG/JPEG/PNG, maksimal 2
-                                                MB.
-                                            </p>
-                                            <InputError message={errors.foto} />
-                                        </div>
 
-                                        <DialogFooter className="gap-2 sm:gap-0">
-                                            <DialogClose asChild>
-                                                <Button
-                                                    type="button"
-                                                    variant="outline"
-                                                >
-                                                    Batal
-                                                </Button>
-                                            </DialogClose>
-                                            <Button
-                                                type="submit"
-                                                disabled={processing}
-                                            >
-                                                {processing
-                                                    ? 'Menyimpan...'
-                                                    : 'Simpan Perubahan'}
-                                            </Button>
-                                        </DialogFooter>
-                                    </>
-                                )}
-                            </Form>
-                        ) : (
-                            <Form
-                                {...KepengurusanController.store.form()}
-                                onSuccess={() => setDialogOpen(false)}
-                                className="space-y-4"
-                            >
-                                {({ processing, errors }) => (
-                                    <>
-                                        <div className="space-y-1.5">
-                                            <Label htmlFor="create-periode">
-                                                Periode *
-                                            </Label>
-                                            <select
-                                                id="create-periode"
-                                                name="periode_id"
-                                                defaultValue={
-                                                    periode_terpilih?.id ??
-                                                    options.periode[0]?.id ??
-                                                    ''
-                                                }
-                                                className="h-11 w-full rounded-md border bg-background px-3 text-sm md:h-9"
-                                                required
-                                            >
-                                                {options.periode.map((p) => (
-                                                    <option
-                                                        key={p.id}
-                                                        value={p.id}
-                                                    >
-                                                        {p.nama}{' '}
-                                                        {p.aktif
-                                                            ? '(Periode Aktif)'
-                                                            : ''}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                            <InputError
-                                                message={errors.periode_id}
-                                            />
-                                        </div>
+                                                <div className="space-y-2">
+                                                    <Label>
+                                                        Lingkup Kepengurusan *
+                                                    </Label>
+                                                    <div className="flex gap-4">
+                                                        <label className="flex items-center gap-2 text-sm">
+                                                            <input
+                                                                type="radio"
+                                                                name="lingkup_radio"
+                                                                value="wilayah"
+                                                                checked={
+                                                                    lingkupType ===
+                                                                    'wilayah'
+                                                                }
+                                                                onChange={() =>
+                                                                    setLingkupType(
+                                                                        'wilayah',
+                                                                    )
+                                                                }
+                                                                className="text-primary"
+                                                            />
+                                                            Tingkat Wilayah
+                                                        </label>
+                                                        <label className="flex items-center gap-2 text-sm">
+                                                            <input
+                                                                type="radio"
+                                                                name="lingkup_radio"
+                                                                value="komsat"
+                                                                checked={
+                                                                    lingkupType ===
+                                                                    'komsat'
+                                                                }
+                                                                onChange={() =>
+                                                                    setLingkupType(
+                                                                        'komsat',
+                                                                    )
+                                                                }
+                                                                className="text-primary"
+                                                            />
+                                                            Komisariat (Komsat)
+                                                        </label>
+                                                    </div>
+                                                </div>
 
-                                        <div className="space-y-2">
-                                            <Label>
-                                                Lingkup Kepengurusan *
-                                            </Label>
-                                            <div className="flex gap-4">
-                                                <label className="flex items-center gap-2 text-sm">
-                                                    <input
-                                                        type="radio"
-                                                        name="lingkup_radio"
-                                                        value="wilayah"
-                                                        checked={
-                                                            lingkupType ===
-                                                            'wilayah'
-                                                        }
-                                                        onChange={() =>
-                                                            setLingkupType(
-                                                                'wilayah',
-                                                            )
-                                                        }
-                                                        className="text-primary"
-                                                    />
-                                                    Tingkat Wilayah
-                                                </label>
-                                                <label className="flex items-center gap-2 text-sm">
-                                                    <input
-                                                        type="radio"
-                                                        name="lingkup_radio"
-                                                        value="komsat"
-                                                        checked={
-                                                            lingkupType ===
-                                                            'komsat'
-                                                        }
-                                                        onChange={() =>
-                                                            setLingkupType(
-                                                                'komsat',
-                                                            )
-                                                        }
-                                                        className="text-primary"
-                                                    />
-                                                    Komisariat (Komsat)
-                                                </label>
-                                            </div>
-                                        </div>
-
-                                        {lingkupType === 'komsat' && (
-                                            <div className="space-y-1.5">
-                                                <Label htmlFor="create-komsat">
-                                                    Pilih Komsat *
-                                                </Label>
-                                                <select
-                                                    id="create-komsat"
-                                                    name="komsat_id"
-                                                    value={selectedKomsatId}
-                                                    onChange={(e) =>
-                                                        setSelectedKomsatId(
-                                                            e.target.value,
-                                                        )
-                                                    }
-                                                    className="h-11 w-full rounded-md border bg-background px-3 text-sm md:h-9"
-                                                    required={
-                                                        lingkupType === 'komsat'
-                                                    }
-                                                >
-                                                    <option value="">
-                                                        Pilih Komsat...
-                                                    </option>
-                                                    {options.komsat.map((k) => (
-                                                        <option
-                                                            key={k.id}
-                                                            value={k.id}
+                                                {lingkupType === 'komsat' && (
+                                                    <div className="space-y-1.5">
+                                                        <Label htmlFor="edit-komsat">
+                                                            Pilih Komsat *
+                                                        </Label>
+                                                        <select
+                                                            id="edit-komsat"
+                                                            name="komsat_id"
+                                                            value={
+                                                                selectedKomsatId
+                                                            }
+                                                            onChange={(e) =>
+                                                                setSelectedKomsatId(
+                                                                    e.target
+                                                                        .value,
+                                                                )
+                                                            }
+                                                            aria-invalid={
+                                                                errors.komsat_id
+                                                                    ? true
+                                                                    : undefined
+                                                            }
+                                                            className="h-11 w-full rounded-md border bg-background px-3 text-sm aria-invalid:border-destructive md:h-9"
+                                                            required={
+                                                                lingkupType ===
+                                                                'komsat'
+                                                            }
                                                         >
-                                                            Komsat {k.kode} -{' '}
-                                                            {k.nama}
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                                <InputError
-                                                    message={errors.komsat_id}
-                                                />
-                                            </div>
-                                        )}
-                                        {lingkupType === 'wilayah' && (
-                                            <input
-                                                type="hidden"
-                                                name="komsat_id"
-                                                value=""
-                                            />
-                                        )}
+                                                            <option value="">
+                                                                Pilih Komsat...
+                                                            </option>
+                                                            {options.komsat.map(
+                                                                (k) => (
+                                                                    <option
+                                                                        key={
+                                                                            k.id
+                                                                        }
+                                                                        value={
+                                                                            k.id
+                                                                        }
+                                                                    >
+                                                                        Komsat{' '}
+                                                                        {k.kode}{' '}
+                                                                        -{' '}
+                                                                        {k.nama}
+                                                                    </option>
+                                                                ),
+                                                            )}
+                                                        </select>
+                                                        <InputError
+                                                            message={
+                                                                errors.komsat_id
+                                                            }
+                                                        />
+                                                    </div>
+                                                )}
+                                                {lingkupType === 'wilayah' && (
+                                                    <input
+                                                        type="hidden"
+                                                        name="komsat_id"
+                                                        value=""
+                                                    />
+                                                )}
 
-                                        <div className="space-y-1.5">
-                                            <Label htmlFor="create-mahasiswa">
-                                                Tautkan Mahasiswa Terdaftar
-                                                (Opsional)
-                                            </Label>
-                                            <select
-                                                id="create-mahasiswa"
-                                                name="mahasiswa_id"
-                                                value={selectedMahasiswaId}
-                                                onChange={(e) =>
-                                                    handleMahasiswaChange(
-                                                        e.target.value,
-                                                    )
-                                                }
-                                                className="h-11 w-full rounded-md border bg-background px-3 text-sm md:h-9"
-                                            >
-                                                <option value="">
-                                                    Bukan Mahasiswa Terdaftar di
-                                                    Sistem
-                                                </option>
-                                                {options.mahasiswa.map((m) => (
-                                                    <option
-                                                        key={m.id}
-                                                        value={m.id}
+                                                <div className="space-y-1.5">
+                                                    <Label htmlFor="edit-mahasiswa">
+                                                        Tautkan Mahasiswa
+                                                        Terdaftar (Opsional)
+                                                    </Label>
+                                                    <select
+                                                        id="edit-mahasiswa"
+                                                        name="mahasiswa_id"
+                                                        value={
+                                                            selectedMahasiswaId
+                                                        }
+                                                        onChange={(e) =>
+                                                            handleMahasiswaChange(
+                                                                e.target.value,
+                                                            )
+                                                        }
+                                                        aria-invalid={
+                                                            errors.mahasiswa_id
+                                                                ? true
+                                                                : undefined
+                                                        }
+                                                        className="h-11 w-full rounded-md border bg-background px-3 text-sm aria-invalid:border-destructive md:h-9"
                                                     >
-                                                        {m.nama} ({m.nim} -
-                                                        Komsat {m.komsat})
-                                                    </option>
-                                                ))}
-                                            </select>
-                                            <InputError
-                                                message={errors.mahasiswa_id}
-                                            />
-                                        </div>
+                                                        <option value="">
+                                                            Bukan Mahasiswa
+                                                            Terdaftar di Sistem
+                                                        </option>
+                                                        {options.mahasiswa.map(
+                                                            (m) => (
+                                                                <option
+                                                                    key={m.id}
+                                                                    value={m.id}
+                                                                >
+                                                                    {m.nama} (
+                                                                    {m.nim} -
+                                                                    Komsat{' '}
+                                                                    {m.komsat})
+                                                                </option>
+                                                            ),
+                                                        )}
+                                                    </select>
+                                                    <InputError
+                                                        message={
+                                                            errors.mahasiswa_id
+                                                        }
+                                                    />
+                                                </div>
 
-                                        <div className="space-y-1.5">
-                                            <Label htmlFor="create-nama">
-                                                Nama Tampil *
-                                            </Label>
-                                            <Input
-                                                id="create-nama"
-                                                name="nama_tampil"
-                                                value={namaTampil}
-                                                onChange={(e) =>
-                                                    setNamaTampil(
-                                                        e.target.value,
-                                                    )
-                                                }
-                                                placeholder="Contoh: Fulan bin Fulan"
-                                                className="h-11 md:h-9"
-                                                required
-                                            />
-                                            <InputError
-                                                message={errors.nama_tampil}
-                                            />
-                                        </div>
+                                                <div className="space-y-1.5">
+                                                    <Label htmlFor="edit-nama">
+                                                        Nama Tampil *
+                                                    </Label>
+                                                    <Input
+                                                        id="edit-nama"
+                                                        name="nama_tampil"
+                                                        value={namaTampil}
+                                                        onChange={(e) =>
+                                                            setNamaTampil(
+                                                                e.target.value,
+                                                            )
+                                                        }
+                                                        placeholder="Contoh: Fulan bin Fulan"
+                                                        aria-invalid={
+                                                            errors.nama_tampil
+                                                                ? true
+                                                                : undefined
+                                                        }
+                                                        className="h-11 md:h-9"
+                                                        required
+                                                    />
+                                                    <InputError
+                                                        message={
+                                                            errors.nama_tampil
+                                                        }
+                                                    />
+                                                </div>
 
-                                        <div className="space-y-1.5">
-                                            <Label htmlFor="create-jabatan">
-                                                Jabatan *
-                                            </Label>
-                                            <Input
-                                                id="create-jabatan"
-                                                name="jabatan"
-                                                placeholder="Contoh: Ketua Wilayah, Sekretaris, Bendahara"
-                                                className="h-11 md:h-9"
-                                                required
-                                            />
-                                            <InputError
-                                                message={errors.jabatan}
-                                            />
-                                        </div>
+                                                <div className="space-y-1.5">
+                                                    <Label htmlFor="edit-jabatan">
+                                                        Jabatan *
+                                                    </Label>
+                                                    <Input
+                                                        id="edit-jabatan"
+                                                        name="jabatan"
+                                                        defaultValue={
+                                                            editing.jabatan
+                                                        }
+                                                        placeholder="Contoh: Ketua Wilayah, Sekretaris, Bendahara"
+                                                        aria-invalid={
+                                                            errors.jabatan
+                                                                ? true
+                                                                : undefined
+                                                        }
+                                                        className="h-11 md:h-9"
+                                                        required
+                                                    />
+                                                    <InputError
+                                                        message={errors.jabatan}
+                                                    />
+                                                </div>
 
-                                        <div className="grid grid-cols-2 gap-3">
-                                            <div className="space-y-1.5">
-                                                <Label htmlFor="create-urutan">
-                                                    Urutan Tampil *
-                                                </Label>
-                                                <Input
-                                                    id="create-urutan"
-                                                    name="urutan"
-                                                    type="number"
-                                                    min="0"
-                                                    defaultValue={createUrutan}
-                                                    className="h-11 md:h-9"
-                                                    required
-                                                />
-                                                <InputError
-                                                    message={errors.urutan}
-                                                />
-                                            </div>
-                                            <div />
-                                        </div>
+                                                <div className="grid grid-cols-2 gap-3">
+                                                    <div className="space-y-1.5">
+                                                        <Label htmlFor="edit-urutan">
+                                                            Urutan Tampil *
+                                                        </Label>
+                                                        <Input
+                                                            id="edit-urutan"
+                                                            name="urutan"
+                                                            type="number"
+                                                            min="0"
+                                                            defaultValue={
+                                                                editing.urutan
+                                                            }
+                                                            aria-invalid={
+                                                                errors.urutan
+                                                                    ? true
+                                                                    : undefined
+                                                            }
+                                                            className="h-11 md:h-9"
+                                                            required
+                                                        />
+                                                        <InputError
+                                                            message={
+                                                                errors.urutan
+                                                            }
+                                                        />
+                                                    </div>
+                                                    <div />
+                                                </div>
 
-                                        <div className="grid gap-3 sm:grid-cols-2">
-                                            <div className="space-y-1.5">
-                                                <Label htmlFor="create-no-hp">
-                                                    Nomor HP/WhatsApp
-                                                </Label>
-                                                <Input
-                                                    id="create-no-hp"
-                                                    name="no_hp"
-                                                    value={createNoHp}
-                                                    onChange={(e) => {
-                                                        setCreateNoHp(
-                                                            e.target.value,
-                                                        );
-                                                        setNoHpTouched(true);
-                                                    }}
-                                                    placeholder="08..."
-                                                    className="h-11 md:h-9"
-                                                />
-                                                <InputError
-                                                    message={errors.no_hp}
-                                                />
-                                            </div>
-                                            <div className="space-y-1.5">
-                                                <Label htmlFor="create-instagram">
-                                                    Instagram
-                                                </Label>
-                                                <Input
-                                                    id="create-instagram"
-                                                    name="instagram"
-                                                    placeholder="@username"
-                                                    className="h-11 md:h-9"
-                                                />
-                                                <InputError
-                                                    message={errors.instagram}
-                                                />
-                                            </div>
-                                            <div className="space-y-1.5">
-                                                <Label htmlFor="create-email">
-                                                    Email
-                                                </Label>
-                                                <Input
-                                                    id="create-email"
-                                                    name="email"
-                                                    type="email"
-                                                    value={createEmail}
-                                                    onChange={(e) => {
-                                                        setCreateEmail(
-                                                            e.target.value,
-                                                        );
-                                                        setEmailTouched(true);
-                                                    }}
-                                                    placeholder="nama@example.com"
-                                                    className="h-11 md:h-9"
-                                                />
-                                                <InputError
-                                                    message={errors.email}
-                                                />
-                                            </div>
-                                            <div className="space-y-1.5">
-                                                <Label htmlFor="create-kontak">
-                                                    Kontak Lainnya
-                                                </Label>
-                                                <Input
-                                                    id="create-kontak"
-                                                    name="kontak"
-                                                    className="h-11 md:h-9"
-                                                />
-                                                <InputError
-                                                    message={errors.kontak}
-                                                />
-                                            </div>
-                                        </div>
+                                                <div className="grid gap-3 sm:grid-cols-2">
+                                                    <div className="space-y-1.5">
+                                                        <Label htmlFor="edit-no-hp">
+                                                            Nomor HP/WhatsApp
+                                                        </Label>
+                                                        <Input
+                                                            id="edit-no-hp"
+                                                            name="no_hp"
+                                                            defaultValue={
+                                                                editing.no_hp ??
+                                                                ''
+                                                            }
+                                                            placeholder="08..."
+                                                            aria-invalid={
+                                                                errors.no_hp
+                                                                    ? true
+                                                                    : undefined
+                                                            }
+                                                            className="h-11 md:h-9"
+                                                        />
+                                                        <InputError
+                                                            message={
+                                                                errors.no_hp
+                                                            }
+                                                        />
+                                                    </div>
+                                                    <div className="space-y-1.5">
+                                                        <Label htmlFor="edit-instagram">
+                                                            Instagram
+                                                        </Label>
+                                                        <Input
+                                                            id="edit-instagram"
+                                                            name="instagram"
+                                                            defaultValue={
+                                                                editing.instagram ??
+                                                                ''
+                                                            }
+                                                            placeholder="@username"
+                                                            aria-invalid={
+                                                                errors.instagram
+                                                                    ? true
+                                                                    : undefined
+                                                            }
+                                                            className="h-11 md:h-9"
+                                                        />
+                                                        <InputError
+                                                            message={
+                                                                errors.instagram
+                                                            }
+                                                        />
+                                                    </div>
+                                                    <div className="space-y-1.5">
+                                                        <Label htmlFor="edit-email">
+                                                            Email
+                                                        </Label>
+                                                        <Input
+                                                            id="edit-email"
+                                                            name="email"
+                                                            type="email"
+                                                            defaultValue={
+                                                                editing.email ??
+                                                                ''
+                                                            }
+                                                            placeholder="nama@example.com"
+                                                            aria-invalid={
+                                                                errors.email
+                                                                    ? true
+                                                                    : undefined
+                                                            }
+                                                            className="h-11 md:h-9"
+                                                        />
+                                                        <InputError
+                                                            message={
+                                                                errors.email
+                                                            }
+                                                        />
+                                                    </div>
+                                                    <div className="space-y-1.5">
+                                                        <Label htmlFor="edit-kontak">
+                                                            Kontak Lainnya
+                                                        </Label>
+                                                        <Input
+                                                            id="edit-kontak"
+                                                            name="kontak"
+                                                            defaultValue={
+                                                                editing.kontak ??
+                                                                ''
+                                                            }
+                                                            aria-invalid={
+                                                                errors.kontak
+                                                                    ? true
+                                                                    : undefined
+                                                            }
+                                                            className="h-11 md:h-9"
+                                                        />
+                                                        <InputError
+                                                            message={
+                                                                errors.kontak
+                                                            }
+                                                        />
+                                                    </div>
+                                                </div>
 
-                                        <div className="space-y-1.5">
-                                            <Label htmlFor="create-foto">
-                                                Foto Pengurus (Opsional)
-                                            </Label>
-                                            <Input
-                                                id="create-foto"
-                                                name="foto"
-                                                type="file"
-                                                accept="image/jpeg,image/png"
-                                                className="h-11 md:h-9"
-                                            />
-                                            <p className="text-xs text-muted-foreground">
-                                                Format JPG/JPEG/PNG, maksimal 2
-                                                MB.
-                                            </p>
-                                            <InputError message={errors.foto} />
-                                        </div>
+                                                <div className="space-y-1.5">
+                                                    <Label htmlFor="edit-foto">
+                                                        Foto Pengurus (Opsional)
+                                                    </Label>
+                                                    {editing.foto_url && (
+                                                        <div className="flex items-center gap-3 rounded-md border bg-muted/40 p-2">
+                                                            <img
+                                                                src={
+                                                                    editing.foto_url
+                                                                }
+                                                                alt={`Foto ${editing.nama_tampil}`}
+                                                                className="size-12 rounded-full object-cover"
+                                                            />
+                                                            <span className="text-xs text-muted-foreground">
+                                                                Foto saat ini.
+                                                                Pilih file baru
+                                                                untuk mengganti.
+                                                            </span>
+                                                        </div>
+                                                    )}
+                                                    <Input
+                                                        id="edit-foto"
+                                                        name="foto"
+                                                        type="file"
+                                                        accept="image/jpeg,image/png"
+                                                        aria-invalid={
+                                                            errors.foto
+                                                                ? true
+                                                                : undefined
+                                                        }
+                                                        className="h-11 md:h-9"
+                                                    />
+                                                    <p className="text-xs text-muted-foreground">
+                                                        Format JPG/JPEG/PNG,
+                                                        maksimal 2 MB.
+                                                    </p>
+                                                    <InputError
+                                                        message={errors.foto}
+                                                    />
+                                                </div>
 
-                                        <DialogFooter className="gap-2 sm:gap-0">
-                                            <DialogClose asChild>
-                                                <Button
-                                                    type="button"
-                                                    variant="outline"
-                                                >
-                                                    Batal
-                                                </Button>
-                                            </DialogClose>
-                                            <Button
-                                                type="submit"
-                                                disabled={processing}
-                                            >
-                                                {processing
-                                                    ? 'Menyimpan...'
-                                                    : 'Tambah Pengurus'}
-                                            </Button>
-                                        </DialogFooter>
-                                    </>
-                                )}
-                            </Form>
-                        )}
+                                                <DialogFooter className="gap-2 sm:gap-0">
+                                                    <DialogClose asChild>
+                                                        <Button
+                                                            type="button"
+                                                            variant="outline"
+                                                        >
+                                                            Batal
+                                                        </Button>
+                                                    </DialogClose>
+                                                    <Button
+                                                        type="submit"
+                                                        disabled={processing}
+                                                    >
+                                                        {processing
+                                                            ? 'Menyimpan...'
+                                                            : 'Simpan Perubahan'}
+                                                    </Button>
+                                                </DialogFooter>
+                                            </>
+                                        );
+                                    }}
+                                </Form>
+                            ) : (
+                                <Form
+                                    key="create"
+                                    {...KepengurusanController.store.form()}
+                                    noValidate
+                                    options={{ preserveScroll: true }}
+                                    onError={handleDialogFormError}
+                                    onSuccess={() => setDialogOpen(false)}
+                                    className="space-y-4"
+                                >
+                                    {({ processing, errors }) => {
+                                        const summaryErrors = Object.values(
+                                            errors,
+                                        ).filter((msg): msg is string =>
+                                            Boolean(msg),
+                                        );
+
+                                        return (
+                                            <>
+                                                {summaryErrors.length > 0 && (
+                                                    <AlertError
+                                                        title="Periksa kembali isian formulir berikut:"
+                                                        errors={summaryErrors}
+                                                    />
+                                                )}
+                                                <div className="space-y-1.5">
+                                                    <Label htmlFor="create-periode">
+                                                        Periode *
+                                                    </Label>
+                                                    <select
+                                                        id="create-periode"
+                                                        name="periode_id"
+                                                        defaultValue={
+                                                            periode_terpilih?.id ??
+                                                            options.periode[0]
+                                                                ?.id ??
+                                                            ''
+                                                        }
+                                                        aria-invalid={
+                                                            errors.periode_id
+                                                                ? true
+                                                                : undefined
+                                                        }
+                                                        className="h-11 w-full rounded-md border bg-background px-3 text-sm aria-invalid:border-destructive md:h-9"
+                                                        required
+                                                    >
+                                                        {options.periode.map(
+                                                            (p) => (
+                                                                <option
+                                                                    key={p.id}
+                                                                    value={p.id}
+                                                                >
+                                                                    {p.nama}{' '}
+                                                                    {p.aktif
+                                                                        ? '(Periode Aktif)'
+                                                                        : ''}
+                                                                </option>
+                                                            ),
+                                                        )}
+                                                    </select>
+                                                    <InputError
+                                                        message={
+                                                            errors.periode_id
+                                                        }
+                                                    />
+                                                </div>
+
+                                                <div className="space-y-2">
+                                                    <Label>
+                                                        Lingkup Kepengurusan *
+                                                    </Label>
+                                                    <div className="flex gap-4">
+                                                        <label className="flex items-center gap-2 text-sm">
+                                                            <input
+                                                                type="radio"
+                                                                name="lingkup_radio"
+                                                                value="wilayah"
+                                                                checked={
+                                                                    lingkupType ===
+                                                                    'wilayah'
+                                                                }
+                                                                onChange={() =>
+                                                                    setLingkupType(
+                                                                        'wilayah',
+                                                                    )
+                                                                }
+                                                                className="text-primary"
+                                                            />
+                                                            Tingkat Wilayah
+                                                        </label>
+                                                        <label className="flex items-center gap-2 text-sm">
+                                                            <input
+                                                                type="radio"
+                                                                name="lingkup_radio"
+                                                                value="komsat"
+                                                                checked={
+                                                                    lingkupType ===
+                                                                    'komsat'
+                                                                }
+                                                                onChange={() =>
+                                                                    setLingkupType(
+                                                                        'komsat',
+                                                                    )
+                                                                }
+                                                                className="text-primary"
+                                                            />
+                                                            Komisariat (Komsat)
+                                                        </label>
+                                                    </div>
+                                                </div>
+
+                                                {lingkupType === 'komsat' && (
+                                                    <div className="space-y-1.5">
+                                                        <Label htmlFor="create-komsat">
+                                                            Pilih Komsat *
+                                                        </Label>
+                                                        <select
+                                                            id="create-komsat"
+                                                            name="komsat_id"
+                                                            value={
+                                                                selectedKomsatId
+                                                            }
+                                                            onChange={(e) =>
+                                                                setSelectedKomsatId(
+                                                                    e.target
+                                                                        .value,
+                                                                )
+                                                            }
+                                                            aria-invalid={
+                                                                errors.komsat_id
+                                                                    ? true
+                                                                    : undefined
+                                                            }
+                                                            className="h-11 w-full rounded-md border bg-background px-3 text-sm aria-invalid:border-destructive md:h-9"
+                                                            required={
+                                                                lingkupType ===
+                                                                'komsat'
+                                                            }
+                                                        >
+                                                            <option value="">
+                                                                Pilih Komsat...
+                                                            </option>
+                                                            {options.komsat.map(
+                                                                (k) => (
+                                                                    <option
+                                                                        key={
+                                                                            k.id
+                                                                        }
+                                                                        value={
+                                                                            k.id
+                                                                        }
+                                                                    >
+                                                                        Komsat{' '}
+                                                                        {k.kode}{' '}
+                                                                        -{' '}
+                                                                        {k.nama}
+                                                                    </option>
+                                                                ),
+                                                            )}
+                                                        </select>
+                                                        <InputError
+                                                            message={
+                                                                errors.komsat_id
+                                                            }
+                                                        />
+                                                    </div>
+                                                )}
+                                                {lingkupType === 'wilayah' && (
+                                                    <input
+                                                        type="hidden"
+                                                        name="komsat_id"
+                                                        value=""
+                                                    />
+                                                )}
+
+                                                <div className="space-y-1.5">
+                                                    <Label htmlFor="create-mahasiswa">
+                                                        Tautkan Mahasiswa
+                                                        Terdaftar (Opsional)
+                                                    </Label>
+                                                    <select
+                                                        id="create-mahasiswa"
+                                                        name="mahasiswa_id"
+                                                        value={
+                                                            selectedMahasiswaId
+                                                        }
+                                                        onChange={(e) =>
+                                                            handleMahasiswaChange(
+                                                                e.target.value,
+                                                            )
+                                                        }
+                                                        aria-invalid={
+                                                            errors.mahasiswa_id
+                                                                ? true
+                                                                : undefined
+                                                        }
+                                                        className="h-11 w-full rounded-md border bg-background px-3 text-sm aria-invalid:border-destructive md:h-9"
+                                                    >
+                                                        <option value="">
+                                                            Bukan Mahasiswa
+                                                            Terdaftar di Sistem
+                                                        </option>
+                                                        {options.mahasiswa.map(
+                                                            (m) => (
+                                                                <option
+                                                                    key={m.id}
+                                                                    value={m.id}
+                                                                >
+                                                                    {m.nama} (
+                                                                    {m.nim} -
+                                                                    Komsat{' '}
+                                                                    {m.komsat})
+                                                                </option>
+                                                            ),
+                                                        )}
+                                                    </select>
+                                                    <InputError
+                                                        message={
+                                                            errors.mahasiswa_id
+                                                        }
+                                                    />
+                                                </div>
+
+                                                <div className="space-y-1.5">
+                                                    <Label htmlFor="create-nama">
+                                                        Nama Tampil *
+                                                    </Label>
+                                                    <Input
+                                                        id="create-nama"
+                                                        name="nama_tampil"
+                                                        value={namaTampil}
+                                                        onChange={(e) =>
+                                                            setNamaTampil(
+                                                                e.target.value,
+                                                            )
+                                                        }
+                                                        placeholder="Contoh: Fulan bin Fulan"
+                                                        aria-invalid={
+                                                            errors.nama_tampil
+                                                                ? true
+                                                                : undefined
+                                                        }
+                                                        className="h-11 md:h-9"
+                                                        required
+                                                    />
+                                                    <InputError
+                                                        message={
+                                                            errors.nama_tampil
+                                                        }
+                                                    />
+                                                </div>
+
+                                                <div className="space-y-1.5">
+                                                    <Label htmlFor="create-jabatan">
+                                                        Jabatan *
+                                                    </Label>
+                                                    <Input
+                                                        id="create-jabatan"
+                                                        name="jabatan"
+                                                        placeholder="Contoh: Ketua Wilayah, Sekretaris, Bendahara"
+                                                        aria-invalid={
+                                                            errors.jabatan
+                                                                ? true
+                                                                : undefined
+                                                        }
+                                                        className="h-11 md:h-9"
+                                                        required
+                                                    />
+                                                    <InputError
+                                                        message={errors.jabatan}
+                                                    />
+                                                </div>
+
+                                                <div className="grid grid-cols-2 gap-3">
+                                                    <div className="space-y-1.5">
+                                                        <Label htmlFor="create-urutan">
+                                                            Urutan Tampil *
+                                                        </Label>
+                                                        <Input
+                                                            id="create-urutan"
+                                                            name="urutan"
+                                                            type="number"
+                                                            min="0"
+                                                            defaultValue={
+                                                                createUrutan
+                                                            }
+                                                            aria-invalid={
+                                                                errors.urutan
+                                                                    ? true
+                                                                    : undefined
+                                                            }
+                                                            className="h-11 md:h-9"
+                                                            required
+                                                        />
+                                                        <InputError
+                                                            message={
+                                                                errors.urutan
+                                                            }
+                                                        />
+                                                    </div>
+                                                    <div />
+                                                </div>
+
+                                                <div className="grid gap-3 sm:grid-cols-2">
+                                                    <div className="space-y-1.5">
+                                                        <Label htmlFor="create-no-hp">
+                                                            Nomor HP/WhatsApp
+                                                        </Label>
+                                                        <Input
+                                                            id="create-no-hp"
+                                                            name="no_hp"
+                                                            value={createNoHp}
+                                                            onChange={(e) => {
+                                                                setCreateNoHp(
+                                                                    e.target
+                                                                        .value,
+                                                                );
+                                                                setNoHpTouched(
+                                                                    true,
+                                                                );
+                                                            }}
+                                                            placeholder="08..."
+                                                            aria-invalid={
+                                                                errors.no_hp
+                                                                    ? true
+                                                                    : undefined
+                                                            }
+                                                            className="h-11 md:h-9"
+                                                        />
+                                                        <InputError
+                                                            message={
+                                                                errors.no_hp
+                                                            }
+                                                        />
+                                                    </div>
+                                                    <div className="space-y-1.5">
+                                                        <Label htmlFor="create-instagram">
+                                                            Instagram
+                                                        </Label>
+                                                        <Input
+                                                            id="create-instagram"
+                                                            name="instagram"
+                                                            placeholder="@username"
+                                                            aria-invalid={
+                                                                errors.instagram
+                                                                    ? true
+                                                                    : undefined
+                                                            }
+                                                            className="h-11 md:h-9"
+                                                        />
+                                                        <InputError
+                                                            message={
+                                                                errors.instagram
+                                                            }
+                                                        />
+                                                    </div>
+                                                    <div className="space-y-1.5">
+                                                        <Label htmlFor="create-email">
+                                                            Email
+                                                        </Label>
+                                                        <Input
+                                                            id="create-email"
+                                                            name="email"
+                                                            type="email"
+                                                            value={createEmail}
+                                                            onChange={(e) => {
+                                                                setCreateEmail(
+                                                                    e.target
+                                                                        .value,
+                                                                );
+                                                                setEmailTouched(
+                                                                    true,
+                                                                );
+                                                            }}
+                                                            placeholder="nama@example.com"
+                                                            aria-invalid={
+                                                                errors.email
+                                                                    ? true
+                                                                    : undefined
+                                                            }
+                                                            className="h-11 md:h-9"
+                                                        />
+                                                        <InputError
+                                                            message={
+                                                                errors.email
+                                                            }
+                                                        />
+                                                    </div>
+                                                    <div className="space-y-1.5">
+                                                        <Label htmlFor="create-kontak">
+                                                            Kontak Lainnya
+                                                        </Label>
+                                                        <Input
+                                                            id="create-kontak"
+                                                            name="kontak"
+                                                            aria-invalid={
+                                                                errors.kontak
+                                                                    ? true
+                                                                    : undefined
+                                                            }
+                                                            className="h-11 md:h-9"
+                                                        />
+                                                        <InputError
+                                                            message={
+                                                                errors.kontak
+                                                            }
+                                                        />
+                                                    </div>
+                                                </div>
+
+                                                <div className="space-y-1.5">
+                                                    <Label htmlFor="create-foto">
+                                                        Foto Pengurus (Opsional)
+                                                    </Label>
+                                                    <Input
+                                                        id="create-foto"
+                                                        name="foto"
+                                                        type="file"
+                                                        accept="image/jpeg,image/png"
+                                                        aria-invalid={
+                                                            errors.foto
+                                                                ? true
+                                                                : undefined
+                                                        }
+                                                        className="h-11 md:h-9"
+                                                    />
+                                                    <p className="text-xs text-muted-foreground">
+                                                        Format JPG/JPEG/PNG,
+                                                        maksimal 2 MB.
+                                                    </p>
+                                                    <InputError
+                                                        message={errors.foto}
+                                                    />
+                                                </div>
+
+                                                <DialogFooter className="gap-2 sm:gap-0">
+                                                    <DialogClose asChild>
+                                                        <Button
+                                                            type="button"
+                                                            variant="outline"
+                                                        >
+                                                            Batal
+                                                        </Button>
+                                                    </DialogClose>
+                                                    <Button
+                                                        type="submit"
+                                                        disabled={processing}
+                                                    >
+                                                        {processing
+                                                            ? 'Menyimpan...'
+                                                            : 'Tambah Pengurus'}
+                                                    </Button>
+                                                </DialogFooter>
+                                            </>
+                                        );
+                                    }}
+                                </Form>
+                            )}
+                        </div>
                     </DialogContent>
                 </Dialog>
 

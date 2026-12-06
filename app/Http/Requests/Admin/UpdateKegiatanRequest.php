@@ -49,16 +49,16 @@ class UpdateKegiatanRequest extends FormRequest
             $merges['lokasi_id'] = $lokasiId;
             $lokasiMaster = LokasiKegiatan::query()->find($lokasiId);
             if ($lokasiMaster !== null) {
-                if (! $this->filled('lokasi_nama')) {
+                if (! $this->exists('lokasi_nama')) {
                     $merges['lokasi_nama'] = $lokasiMaster->nama;
                 }
-                if (! $this->filled('latitude')) {
+                if (! $this->exists('latitude')) {
                     $merges['latitude'] = (string) $lokasiMaster->latitude;
                 }
-                if (! $this->filled('longitude')) {
+                if (! $this->exists('longitude')) {
                     $merges['longitude'] = (string) $lokasiMaster->longitude;
                 }
-                if (! $this->filled('radius_m')) {
+                if (! $this->exists('radius_m')) {
                     $merges['radius_m'] = $lokasiMaster->radius_m;
                 }
             }
@@ -97,7 +97,23 @@ class UpdateKegiatanRequest extends FormRequest
 
         $sesiAbsensi = $this->input('sesi_absensi');
         if (is_array($sesiAbsensi) && ! empty($sesiAbsensi)) {
-            $sortedSesi = $sesiAbsensi;
+            $normalizedSesi = array_map(function ($sesi) {
+                if (! is_array($sesi)) {
+                    return $sesi;
+                }
+
+                foreach (['jam_buka', 'jam_tutup'] as $sessionTimeField) {
+                    $val = $sesi[$sessionTimeField] ?? null;
+                    if (is_string($val) && preg_match('/^\d{2}:\d{2}:\d{2}$/', $val) === 1) {
+                        $sesi[$sessionTimeField] = substr($val, 0, 5);
+                    }
+                }
+
+                return $sesi;
+            }, $sesiAbsensi);
+            $merges['sesi_absensi'] = $normalizedSesi;
+
+            $sortedSesi = $normalizedSesi;
             usort($sortedSesi, fn ($a, $b) => strcmp((string) ($a['tanggal'] ?? ''), (string) ($b['tanggal'] ?? '')));
             $first = $sortedSesi[0];
             $last = $sortedSesi[count($sortedSesi) - 1];
@@ -203,73 +219,75 @@ class UpdateKegiatanRequest extends FormRequest
                     return;
                 }
 
-                if ($validator->errors()->isNotEmpty()) {
-                    return;
-                }
-
-                $targetStatus = StatusKegiatan::tryFrom($this->string('status')->toString());
-                if ($targetStatus !== null && $kegiatan->status === StatusKegiatan::Draft && $targetStatus === StatusKegiatan::Terbit) {
-                    $validator->errors()->add(
-                        'status',
-                        'Penerbitan kegiatan harus dilakukan melalui aksi Terbitkan, bukan melalui formulir edit.'
-                    );
-
-                    return;
-                }
-
-                if ($targetStatus !== null && ! $kegiatan->status->canTransitionTo($targetStatus)) {
-                    $validator->errors()->add(
-                        'status',
-                        sprintf(
-                            'Perubahan status dari %s ke %s tidak mengikuti alur kerja yang diizinkan.',
-                            $kegiatan->status->label(),
-                            $targetStatus->label(),
-                        )
-                    );
+                if (! $validator->errors()->has('status')) {
+                    $targetStatus = StatusKegiatan::tryFrom($this->string('status')->toString());
+                    if ($targetStatus !== null && $kegiatan->status === StatusKegiatan::Draft && $targetStatus === StatusKegiatan::Terbit) {
+                        $validator->errors()->add(
+                            'status',
+                            'Penerbitan kegiatan harus dilakukan melalui aksi Terbitkan, bukan melalui formulir edit.'
+                        );
+                    } elseif ($targetStatus !== null && ! $kegiatan->status->canTransitionTo($targetStatus)) {
+                        $validator->errors()->add(
+                            'status',
+                            sprintf(
+                                'Perubahan status dari %s ke %s tidak mengikuti alur kerja yang diizinkan.',
+                                $kegiatan->status->label(),
+                                $targetStatus->label(),
+                            )
+                        );
+                    }
                 }
 
                 $tanggal = $this->string('tanggal')->toString();
-                $tanggalSelesai = $this->string('tanggal_selesai')->toString() ?: $tanggal;
-                $jamMulai = $this->string('jam_mulai')->toString();
-                $jamSelesai = $this->string('jam_selesai')->toString();
-                $isSingleDay = $tanggalSelesai === $tanggal;
+                $tanggalSelesaiRaw = $this->string('tanggal_selesai')->toString();
+                $tanggalSelesai = $tanggalSelesaiRaw !== '' ? $tanggalSelesaiRaw : $tanggal;
 
-                if (
-                    ! $validator->errors()->hasAny(['tanggal', 'tanggal_selesai', 'jam_mulai', 'jam_selesai'])
-                    && $isSingleDay
-                    && $jamSelesai <= $jamMulai
-                ) {
-                    $validator->errors()->add(
-                        'jam_selesai',
-                        'Jam selesai harus setelah jam mulai untuk kegiatan satu hari.'
-                    );
-                }
+                if (! $validator->errors()->hasAny(['jam_mulai', 'jam_selesai'])) {
+                    $jamMulai = $this->string('jam_mulai')->toString();
+                    $jamSelesai = $this->string('jam_selesai')->toString();
+                    $isSingleDay = $tanggal === '' || $tanggalSelesaiRaw === '' || $tanggalSelesaiRaw === $tanggal;
 
-                $tanggalMulai = Carbon::parse($tanggal);
-                $tanggalAkhir = Carbon::parse($tanggalSelesai);
-                $expectedDates = [];
-                for ($date = $tanggalMulai->copy(); $date->lte($tanggalAkhir); $date->addDay()) {
-                    $expectedDates[] = $date->toDateString();
+                    if ($isSingleDay && $jamSelesai <= $jamMulai) {
+                        $validator->errors()->add(
+                            'jam_selesai',
+                            'Jam selesai harus setelah jam mulai.'
+                        );
+                    }
                 }
 
                 $sesiAbsensi = $this->input('sesi_absensi');
-                $sesiDates = is_array($sesiAbsensi)
-                    ? array_values(array_filter(array_map(
+                if (
+                    ! $validator->errors()->hasAny(['tanggal', 'tanggal_selesai', 'sesi_absensi'])
+                    && $tanggal !== ''
+                    && is_array($sesiAbsensi)
+                ) {
+                    $tanggalMulai = Carbon::parse($tanggal);
+                    $tanggalAkhir = Carbon::parse($tanggalSelesai);
+                    $expectedDates = [];
+                    for ($date = $tanggalMulai->copy(); $date->lte($tanggalAkhir); $date->addDay()) {
+                        $expectedDates[] = $date->toDateString();
+                    }
+
+                    $sesiDates = array_values(array_filter(array_map(
                         fn ($sesi) => is_array($sesi) ? ($sesi['tanggal'] ?? null) : null,
                         $sesiAbsensi,
-                    )))
-                    : [];
-                sort($expectedDates);
-                sort($sesiDates);
+                    )));
+                    sort($expectedDates);
+                    sort($sesiDates);
 
-                if (! $validator->errors()->hasAny(['tanggal', 'tanggal_selesai']) && $expectedDates !== $sesiDates) {
-                    $validator->errors()->add(
-                        'sesi_absensi',
-                        'Sesi absensi harus mencakup tepat semua hari dari tanggal mulai hingga tanggal selesai kegiatan, tanpa kurang atau lebih.'
-                    );
+                    if ($expectedDates !== $sesiDates) {
+                        $validator->errors()->add(
+                            'sesi_absensi',
+                            'Sesi absensi harus mencakup tepat semua hari dari tanggal mulai hingga tanggal selesai kegiatan, tanpa kurang atau lebih.'
+                        );
+                    }
                 }
 
-                if ($this->filled('pendaftaran_dibuka_at') && $this->filled('batas_daftar_at')) {
+                if (
+                    ! $validator->errors()->hasAny(['pendaftaran_dibuka_at', 'batas_daftar_at'])
+                    && $this->filled('pendaftaran_dibuka_at')
+                    && $this->filled('batas_daftar_at')
+                ) {
                     $bukaDaftar = Carbon::parse($this->string('pendaftaran_dibuka_at')->toString());
                     $batasDaftar = Carbon::parse($this->string('batas_daftar_at')->toString());
 
@@ -282,29 +300,34 @@ class UpdateKegiatanRequest extends FormRequest
                 }
 
                 if ($kegiatan->memilikiKehadiranValid()) {
-                    $latChanged = abs((float) $this->input('latitude') - (float) $kegiatan->latitude) > 0.0000001;
-                    $lngChanged = abs((float) $this->input('longitude') - (float) $kegiatan->longitude) > 0.0000001;
-                    $radiusChanged = (int) $this->input('radius_m') !== (int) $kegiatan->radius_m;
-
-                    if ($latChanged) {
-                        $validator->errors()->add(
-                            'latitude',
-                            'Titik koordinat lokasi tidak dapat diubah karena kegiatan sudah memiliki kehadiran valid.'
-                        );
+                    if (! $validator->errors()->has('latitude')) {
+                        $latChanged = abs((float) $this->input('latitude') - (float) $kegiatan->latitude) > 0.0000001;
+                        if ($latChanged) {
+                            $validator->errors()->add(
+                                'latitude',
+                                'Titik koordinat lokasi tidak dapat diubah karena kegiatan sudah memiliki kehadiran valid.'
+                            );
+                        }
                     }
 
-                    if ($lngChanged) {
-                        $validator->errors()->add(
-                            'longitude',
-                            'Titik koordinat lokasi tidak dapat diubah karena kegiatan sudah memiliki kehadiran valid.'
-                        );
+                    if (! $validator->errors()->has('longitude')) {
+                        $lngChanged = abs((float) $this->input('longitude') - (float) $kegiatan->longitude) > 0.0000001;
+                        if ($lngChanged) {
+                            $validator->errors()->add(
+                                'longitude',
+                                'Titik koordinat lokasi tidak dapat diubah karena kegiatan sudah memiliki kehadiran valid.'
+                            );
+                        }
                     }
 
-                    if ($radiusChanged) {
-                        $validator->errors()->add(
-                            'radius_m',
-                            'Radius geofence tidak dapat diubah karena kegiatan sudah memiliki kehadiran valid.'
-                        );
+                    if (! $validator->errors()->has('radius_m')) {
+                        $radiusChanged = (int) $this->input('radius_m') !== (int) $kegiatan->radius_m;
+                        if ($radiusChanged) {
+                            $validator->errors()->add(
+                                'radius_m',
+                                'Radius geofence tidak dapat diubah karena kegiatan sudah memiliki kehadiran valid.'
+                            );
+                        }
                     }
 
                     /** @var array<string, int> $existingBobot */
@@ -317,6 +340,10 @@ class UpdateKegiatanRequest extends FormRequest
                     $incomingBobot = is_array($this->input('bobot')) ? $this->input('bobot') : [];
 
                     foreach (PeranKegiatan::cases() as $peran) {
+                        if ($validator->errors()->has("bobot.{$peran->value}")) {
+                            continue;
+                        }
+
                         $oldVal = $existingBobot[$peran->value] ?? null;
                         $rawNew = $incomingBobot[$peran->value] ?? null;
                         $newVal = $rawNew !== null && $rawNew !== '' ? (int) $rawNew : null;
@@ -340,22 +367,63 @@ class UpdateKegiatanRequest extends FormRequest
     {
         return [
             'judul.required' => 'Judul kegiatan wajib diisi.',
+            'judul.max' => 'Judul kegiatan maksimal 255 karakter.',
+            'deskripsi.max' => 'Deskripsi kegiatan maksimal 10.000 karakter.',
+            'komsat_id.exists' => 'Penyelenggara yang dipilih tidak valid.',
+            'lokasi_id.exists' => 'Lokasi master yang dipilih tidak valid atau sudah nonaktif.',
             'lokasi_nama.required' => 'Nama lokasi pelaksanaan wajib diisi.',
+            'lokasi_nama.max' => 'Nama lokasi pelaksanaan maksimal 255 karakter.',
+            'latitude.required' => 'Latitude lokasi wajib diisi.',
+            'latitude.numeric' => 'Latitude harus berupa angka yang valid.',
             'latitude.between' => 'Latitude harus berada pada rentang -90 hingga 90.',
+            'longitude.required' => 'Longitude lokasi wajib diisi.',
+            'longitude.numeric' => 'Longitude harus berupa angka yang valid.',
             'longitude.between' => 'Longitude harus berada pada rentang -180 hingga 180.',
+            'radius_m.required' => 'Radius geofence wajib diisi.',
+            'radius_m.integer' => 'Radius geofence harus berupa bilangan bulat.',
             'radius_m.between' => 'Radius geofence harus berada antara 10 sampai 1.000 meter.',
-            'jam_selesai.after' => 'Jam selesai kegiatan harus setelah jam mulai.',
+            'tanggal.required' => 'Tanggal kegiatan wajib diisi.',
+            'tanggal.date_format' => 'Format tanggal kegiatan tidak valid.',
+            'tanggal_selesai.date_format' => 'Format tanggal selesai kegiatan tidak valid.',
+            'tanggal_selesai.after_or_equal' => 'Tanggal selesai tidak boleh sebelum tanggal mulai kegiatan.',
+            'jam_mulai.required' => 'Jam mulai kegiatan wajib diisi.',
+            'jam_mulai.date_format' => 'Format jam mulai kegiatan tidak valid.',
+            'jam_selesai.required' => 'Jam selesai kegiatan wajib diisi.',
+            'jam_selesai.date_format' => 'Format jam selesai kegiatan tidak valid.',
+            'jam_selesai.after' => 'Jam selesai harus setelah jam mulai.',
+            'sesi_absensi.required' => 'Jadwal sesi absensi per hari wajib diisi.',
+            'sesi_absensi.array' => 'Jadwal sesi absensi per hari harus berupa daftar.',
+            'sesi_absensi.min' => 'Minimal satu sesi absensi per hari wajib diisi.',
+            'sesi_absensi.*.tanggal.required' => 'Tanggal sesi absensi wajib diisi.',
+            'sesi_absensi.*.tanggal.date_format' => 'Format tanggal sesi absensi tidak valid.',
+            'sesi_absensi.*.jam_buka.required' => 'Jam buka absensi wajib diisi.',
+            'sesi_absensi.*.jam_buka.date_format' => 'Format jam buka absensi tidak valid.',
+            'sesi_absensi.*.jam_tutup.required' => 'Jam tutup absensi wajib diisi.',
+            'sesi_absensi.*.jam_tutup.date_format' => 'Format jam tutup absensi tidak valid.',
+            'sesi_absensi.*.jam_tutup.after' => 'Jam tutup absensi harus setelah jam buka absensi.',
+            'absensi_buka_at.required' => 'Waktu buka absensi wajib diisi.',
+            'absensi_tutup_at.required' => 'Waktu tutup absensi wajib diisi.',
             'absensi_tutup_at.after' => 'Waktu tutup absensi harus setelah waktu buka absensi.',
+            'batas_daftar_at.date' => 'Format batas pendaftaran tidak valid.',
             'batas_daftar_at.before_or_equal' => 'Batas pendaftaran tidak boleh melewati waktu tutup absensi.',
+            'pendaftaran_dibuka_at.date' => 'Format waktu buka pendaftaran tidak valid.',
             'pendaftaran_dibuka_at.before_or_equal' => 'Waktu buka pendaftaran tidak boleh melewati waktu tutup absensi.',
+            'kuota.integer' => 'Kuota peserta harus berupa bilangan bulat.',
             'kuota.min' => 'Kuota peserta harus bernilai positif (minimal 1).',
+            'status.required' => 'Status kegiatan wajib dipilih.',
             'divisi_ids.required' => 'Minimal satu divisi target wajib dipilih untuk status kegiatan ini.',
             'divisi_ids.min' => 'Minimal satu divisi target wajib dipilih untuk status kegiatan ini.',
             'divisi_ids.*.exists' => 'Salah satu divisi target tidak valid atau sudah nonaktif.',
             'bobot.peserta.required' => 'Bobot poin untuk peran Peserta wajib diatur sebelum kegiatan diterbitkan.',
+            'bobot.peserta.integer' => 'Bobot poin peserta harus berupa bilangan bulat.',
             'bobot.peserta.min' => 'Bobot poin peserta minimal 0.',
+            'bobot.peserta.max' => 'Bobot poin peserta maksimal 1.000.',
+            'bobot.panitia.integer' => 'Bobot poin panitia harus berupa bilangan bulat.',
             'bobot.panitia.min' => 'Bobot poin panitia minimal 0.',
+            'bobot.panitia.max' => 'Bobot poin panitia maksimal 1.000.',
+            'bobot.pemateri.integer' => 'Bobot poin pemateri harus berupa bilangan bulat.',
             'bobot.pemateri.min' => 'Bobot poin pemateri minimal 0.',
+            'bobot.pemateri.max' => 'Bobot poin pemateri maksimal 1.000.',
         ];
     }
 }

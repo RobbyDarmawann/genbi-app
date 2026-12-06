@@ -7,6 +7,7 @@ use App\Models\Periode;
 use App\Models\User;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -377,4 +378,67 @@ test('saving board member with manually modified contact values persists the man
 
     expect($mahasiswa->fresh()->no_hp)->toBe('081111111111')
         ->and($user->fresh()->email)->toBe('asli@genbi.id');
+});
+
+test('empty kepengurusan create payload returns explicit per-field Indonesian messages', function () {
+    $response = $this->actingAs($this->admin)->post(route('admin.kepengurusan.store'), [
+        'periode_id' => '',
+        'lingkup_radio' => 'komsat',
+        'komsat_id' => '',
+        'nama_tampil' => '',
+        'jabatan' => '',
+        'urutan' => '',
+        'no_hp' => '1234',
+        'instagram' => '@',
+        'email' => 'bukan-email',
+        'foto' => UploadedFile::fake()->create('berkas.txt', 10, 'text/plain'),
+    ]);
+
+    $response->assertSessionHasErrors([
+        'periode_id' => 'Periode wajib dipilih.',
+        'komsat_id' => 'Komisariat wajib dipilih.',
+        'nama_tampil' => 'Nama tampil wajib diisi.',
+        'jabatan' => 'Jabatan wajib diisi.',
+        'urutan' => 'Urutan tampil wajib diisi.',
+        'no_hp' => 'Format nomor HP tidak valid. Gunakan awalan 08 atau +62.',
+        'instagram' => 'Username Instagram hanya boleh berisi huruf, angka, titik, dan garis bawah.',
+        'email' => 'Format alamat email tidak valid.',
+        'foto' => 'File foto harus berupa gambar.',
+    ]);
+    expect(Kepengurusan::query()->count())->toBe(0);
+});
+
+test('updating linked kepengurusan with cleared required fields returns explicit errors instead of auto-filling', function () {
+    $periode = Periode::factory()->create(['aktif' => true]);
+    $user = User::factory()->create(['name' => 'Nama Asli Mahasiswa']);
+    $mahasiswa = Mahasiswa::factory()->create(['user_id' => $user->id, 'aktif' => true]);
+    $pengurus = Kepengurusan::factory()->create([
+        'periode_id' => $periode->id,
+        'komsat_id' => null,
+        'mahasiswa_id' => $mahasiswa->id,
+        'nama_tampil' => 'Nama Semula',
+        'jabatan' => 'Sekretaris',
+        'urutan' => 1,
+    ]);
+
+    $response = $this->actingAs($this->admin)->put(route('admin.kepengurusan.update', $pengurus), [
+        'periode_id' => $periode->id,
+        'lingkup_radio' => 'komsat',
+        'komsat_id' => '',
+        'mahasiswa_id' => $mahasiswa->id,
+        'nama_tampil' => '',
+        'jabatan' => '',
+        'urutan' => -2,
+        'email' => 'tidak-valid',
+    ]);
+
+    $response->assertSessionHasErrors([
+        'komsat_id' => 'Komisariat wajib dipilih.',
+        'nama_tampil' => 'Nama tampil wajib diisi.',
+        'jabatan' => 'Jabatan wajib diisi.',
+        'urutan' => 'Urutan tampil tidak boleh bernilai negatif.',
+        'email' => 'Format alamat email tidak valid.',
+    ]);
+    expect($pengurus->fresh()->nama_tampil)->toBe('Nama Semula')
+        ->and($pengurus->fresh()->jabatan)->toBe('Sekretaris');
 });

@@ -495,3 +495,120 @@ test('absensi yang jendelanya melewati tengah malam tetap diterima sebelum jam t
     expect($kehadiran)->not->toBeNull()
         ->and($kehadiran->status)->toBe(StatusKehadiran::Valid);
 });
+
+test('halaman absensi menyertakan sesi berikutnya terdekat ketika tidak ada sesi hari ini', function () {
+    $this->travelTo(Carbon::parse('2026-12-06 10:00:00', config('app.timezone')));
+
+    $kegiatanBesok = Kegiatan::factory()->create([
+        'judul' => 'Sosialisasi Besok',
+        'status' => StatusKegiatan::Terbit,
+        'tanggal' => '2026-12-07',
+        'tanggal_selesai' => '2026-12-08',
+        'absensi_buka_at' => '2026-12-07 08:00:00',
+        'absensi_tutup_at' => '2026-12-08 12:00:00',
+        'dibuat_oleh' => $this->internal->id,
+    ]);
+    $kegiatanBesok->sesiAbsensi()->delete();
+    $sesiBesok = SesiAbsensi::query()->create([
+        'kegiatan_id' => $kegiatanBesok->id,
+        'tanggal' => '2026-12-07',
+        'jam_buka' => '08:00:00',
+        'jam_tutup' => '12:00:00',
+    ]);
+    SesiAbsensi::query()->create([
+        'kegiatan_id' => $kegiatanBesok->id,
+        'tanggal' => '2026-12-08',
+        'jam_buka' => '09:00:00',
+        'jam_tutup' => '13:00:00',
+    ]);
+    Pendaftaran::query()->create([
+        'kegiatan_id' => $kegiatanBesok->id,
+        'mahasiswa_id' => $this->mahasiswa->id,
+        'peran' => PeranKegiatan::Peserta,
+        'status' => StatusPendaftaran::Terdaftar,
+    ]);
+
+    $this->actingAs($this->mahasiswaUser)
+        ->get(route('mahasiswa.absensi.form', $kegiatanBesok))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('mahasiswa/kehadiran/checkin')
+            ->where('kegiatan.sesi_hari_ini', null)
+            ->where('kegiatan.sesi_berikutnya.id', $sesiBesok->id)
+            ->where('kegiatan.sesi_berikutnya.tanggal', '2026-12-07')
+            ->where('kegiatan.sesi_berikutnya.jam_buka', '08:00')
+            ->where('kegiatan.sesi_berikutnya.jam_tutup', '12:00')
+            ->where('kegiatan.sesi_berikutnya.buka_at', '2026-12-07T08:00:00+08:00')
+            ->where('kegiatan.sesi_berikutnya.tutup_at', '2026-12-07T12:00:00+08:00')
+        );
+});
+
+test('halaman absensi mengisi sesi berikutnya null ketika seluruh sesi sudah lewat', function () {
+    $this->travelTo(Carbon::parse('2026-12-06 10:00:00', config('app.timezone')));
+
+    $kegiatanLewat = Kegiatan::factory()->create([
+        'judul' => 'Kegiatan Kemarin',
+        'status' => StatusKegiatan::Terbit,
+        'tanggal' => '2026-12-04',
+        'absensi_buka_at' => '2026-12-04 08:00:00',
+        'absensi_tutup_at' => '2026-12-04 12:00:00',
+        'dibuat_oleh' => $this->internal->id,
+    ]);
+    Pendaftaran::query()->create([
+        'kegiatan_id' => $kegiatanLewat->id,
+        'mahasiswa_id' => $this->mahasiswa->id,
+        'peran' => PeranKegiatan::Peserta,
+        'status' => StatusPendaftaran::Terdaftar,
+    ]);
+
+    $this->actingAs($this->mahasiswaUser)
+        ->get(route('mahasiswa.absensi.form', $kegiatanLewat))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('mahasiswa/kehadiran/checkin')
+            ->where('kegiatan.sesi_hari_ini', null)
+            ->where('kegiatan.sesi_berikutnya', null)
+        );
+});
+
+test('halaman absensi menjaga sesi berikutnya null saat sesi hari ini tersedia', function () {
+    $this->travelTo(Carbon::parse('2026-12-06 10:00:00', config('app.timezone')));
+
+    $kegiatanHariIni = Kegiatan::factory()->create([
+        'judul' => 'Kegiatan Dua Hari Aktif',
+        'status' => StatusKegiatan::Berlangsung,
+        'tanggal' => '2026-12-06',
+        'tanggal_selesai' => '2026-12-07',
+        'absensi_buka_at' => '2026-12-06 08:00:00',
+        'absensi_tutup_at' => '2026-12-07 12:00:00',
+        'dibuat_oleh' => $this->internal->id,
+    ]);
+    $kegiatanHariIni->sesiAbsensi()->delete();
+    SesiAbsensi::query()->create([
+        'kegiatan_id' => $kegiatanHariIni->id,
+        'tanggal' => '2026-12-06',
+        'jam_buka' => '08:00:00',
+        'jam_tutup' => '12:00:00',
+    ]);
+    SesiAbsensi::query()->create([
+        'kegiatan_id' => $kegiatanHariIni->id,
+        'tanggal' => '2026-12-07',
+        'jam_buka' => '08:00:00',
+        'jam_tutup' => '12:00:00',
+    ]);
+    Pendaftaran::query()->create([
+        'kegiatan_id' => $kegiatanHariIni->id,
+        'mahasiswa_id' => $this->mahasiswa->id,
+        'peran' => PeranKegiatan::Peserta,
+        'status' => StatusPendaftaran::Terdaftar,
+    ]);
+
+    $this->actingAs($this->mahasiswaUser)
+        ->get(route('mahasiswa.absensi.form', $kegiatanHariIni))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('mahasiswa/kehadiran/checkin')
+            ->where('kegiatan.sesi_hari_ini.tanggal', '2026-12-06')
+            ->where('kegiatan.sesi_berikutnya', null)
+        );
+});

@@ -53,7 +53,8 @@ class StoreKepengurusanRequest extends FormRequest
         $instagram = trim((string) $this->input('instagram', ''));
         if ($instagram !== '') {
             $handle = preg_replace('#^https?://(?:www\\.)?instagram\\.com/#i', '', $instagram);
-            $merges['instagram'] = ltrim(explode('/', trim((string) $handle, '/'))[0], '@');
+            $normalized = ltrim(explode('/', trim((string) $handle, '/'))[0], '@');
+            $merges['instagram'] = $normalized !== '' ? $normalized : $instagram;
         }
 
         if (! empty($merges)) {
@@ -68,7 +69,15 @@ class StoreKepengurusanRequest extends FormRequest
     {
         return [
             'periode_id' => ['required', 'integer', Rule::exists('periode', 'id')],
-            'komsat_id' => ['nullable', 'integer', Rule::exists('komsat', 'id')->where('aktif', true)],
+            'komsat_id' => [
+                Rule::when(
+                    $this->input('lingkup_radio') === 'komsat',
+                    ['required'],
+                    ['nullable'],
+                ),
+                'integer',
+                Rule::exists('komsat', 'id')->where('aktif', true),
+            ],
             'mahasiswa_id' => ['nullable', 'integer', Rule::exists('mahasiswa', 'id')],
             'nama_tampil' => ['required', 'string', 'max:255'],
             'jabatan' => ['required', 'string', 'max:255'],
@@ -126,6 +135,7 @@ class StoreKepengurusanRequest extends FormRequest
         return [
             'periode_id.required' => 'Periode wajib dipilih.',
             'periode_id.exists' => 'Periode yang dipilih tidak valid.',
+            'komsat_id.required' => 'Komisariat wajib dipilih.',
             'komsat_id.exists' => 'Komsat yang dipilih tidak valid atau sudah nonaktif.',
             'mahasiswa_id.exists' => 'Mahasiswa yang dipilih tidak ditemukan.',
             'nama_tampil.required' => 'Nama tampil wajib diisi.',
@@ -133,6 +143,7 @@ class StoreKepengurusanRequest extends FormRequest
             'jabatan.required' => 'Jabatan wajib diisi.',
             'jabatan.max' => 'Jabatan maksimal 255 karakter.',
             'urutan.required' => 'Urutan tampil wajib diisi.',
+            'urutan.integer' => 'Urutan tampil harus berupa bilangan bulat.',
             'urutan.min' => 'Urutan tampil tidak boleh bernilai negatif.',
             'urutan.max' => 'Urutan tampil maksimal 1000.',
             'kontak.max' => 'Kontak maksimal 255 karakter.',

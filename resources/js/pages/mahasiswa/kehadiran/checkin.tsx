@@ -42,6 +42,15 @@ type KehadiranData = {
     poin: number;
 };
 
+type SesiAbsensiData = {
+    id?: number;
+    tanggal: string;
+    jam_buka: string;
+    jam_tutup: string;
+    buka_at: string;
+    tutup_at: string;
+};
+
 type Props = {
     kegiatan: {
         id: number;
@@ -52,13 +61,8 @@ type Props = {
         lokasi_nama: string;
         absensi_buka_at: string;
         absensi_tutup_at: string;
-        sesi_hari_ini: {
-            tanggal: string;
-            jam_buka: string;
-            jam_tutup: string;
-            buka_at: string;
-            tutup_at: string;
-        } | null;
+        sesi_hari_ini: SesiAbsensiData | null;
+        sesi_berikutnya: SesiAbsensiData | null;
         status: string;
         status_label: string;
         radius_m: number;
@@ -152,10 +156,14 @@ async function compressImageToJpegFile(
 
 function formatDurationMs(diffMs: number): string {
     const totalSeconds = Math.max(0, Math.floor(diffMs / 1000));
-    const hours = Math.floor(totalSeconds / 3600);
+    const days = Math.floor(totalSeconds / 86400);
+    const hours = Math.floor((totalSeconds % 86400) / 3600);
     const minutes = Math.floor((totalSeconds % 3600) / 60);
     const seconds = totalSeconds % 60;
 
+    if (days > 0) {
+        return `${days} hari ${hours}j ${minutes}m ${seconds}d`;
+    }
     if (hours > 0) {
         return `${hours}j ${minutes}m ${seconds}d`;
     }
@@ -163,6 +171,21 @@ function formatDurationMs(diffMs: number): string {
         return `${minutes}m ${seconds}d`;
     }
     return `${seconds} detik`;
+}
+
+function formatSesiBerikutnyaWindow(sesi: SesiAbsensiData): string {
+    const tanggalLabel = formatTanggalWita(`${sesi.tanggal}T12:00:00+08:00`, {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+    });
+
+    if (formatTanggalWita(sesi.buka_at) === formatTanggalWita(sesi.tutup_at)) {
+        return `${tanggalLabel} • ${sesi.jam_buka} – ${sesi.jam_tutup} WITA`;
+    }
+
+    return `${tanggalLabel} • ${formatWaktuWita(sesi.buka_at)} s.d. ${formatWaktuWita(sesi.tutup_at)}`;
 }
 
 export default function Checkin({ kegiatan, pendaftaran }: Props) {
@@ -213,10 +236,15 @@ export default function Checkin({ kegiatan, pendaftaran }: Props) {
     }, []);
 
     const sesiHariIni = kegiatan.sesi_hari_ini;
+    const sesiBerikutnya = kegiatan.sesi_berikutnya;
     const bukaMs =
         sesiHariIni !== null ? new Date(sesiHariIni.buka_at).getTime() : null;
     const tutupMs =
         sesiHariIni !== null ? new Date(sesiHariIni.tutup_at).getTime() : null;
+    const sesiBerikutnyaBukaMs =
+        sesiBerikutnya !== null
+            ? new Date(sesiBerikutnya.buka_at).getTime()
+            : null;
     const belumBuka = bukaMs !== null && nowMs < bukaMs;
     const sudahTutup = tutupMs !== null && nowMs > tutupMs;
     const dalamJendela = sesiHariIni !== null && !belumBuka && !sudahTutup;
@@ -501,33 +529,77 @@ export default function Checkin({ kegiatan, pendaftaran }: Props) {
                             <Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                             <div className="space-y-1">
                                 <p className="text-xs text-muted-foreground">
-                                    Jendela Waktu Absensi (WITA)
+                                    {sesiHariIni === null &&
+                                    sesiBerikutnya !== null
+                                        ? 'Sesi Absensi Berikutnya (WITA)'
+                                        : 'Jendela Waktu Absensi (WITA)'}
                                 </p>
-                                <p className="text-sm font-medium tabular-nums">
-                                    {kegiatan.sesi_hari_ini
-                                        ? formatWaktuWita(
-                                              kegiatan.sesi_hari_ini.buka_at,
-                                          )
-                                        : '-'}{' '}
-                                    s.d.{' '}
-                                    {kegiatan.sesi_hari_ini
-                                        ? formatWaktuWita(
-                                              kegiatan.sesi_hari_ini.tutup_at,
-                                          )
-                                        : '-'}
-                                </p>
-                                {kehadiran === null && (
-                                    <p className="text-xs font-medium text-primary tabular-nums">
-                                        {sesiHariIni === null
-                                            ? 'Absensi tidak dijadwalkan untuk hari ini.'
-                                            : belumBuka
-                                              ? `Hitung mundur pembukaan absensi: ${formatDurationMs(new Date(sesiHariIni.buka_at).getTime() - nowMs)}`
-                                              : dalamJendela
-                                                ? `Absensi sedang dibuka • Sisa waktu: ${formatDurationMs(new Date(sesiHariIni.tutup_at).getTime() - nowMs)}`
-                                                : sudahTutup
-                                                  ? 'Jendela waktu absensi telah berakhir.'
-                                                  : null}
-                                    </p>
+                                {sesiHariIni !== null ? (
+                                    <>
+                                        <p className="text-sm font-medium tabular-nums">
+                                            {formatWaktuWita(
+                                                sesiHariIni.buka_at,
+                                            )}{' '}
+                                            s.d.{' '}
+                                            {formatWaktuWita(
+                                                sesiHariIni.tutup_at,
+                                            )}
+                                        </p>
+                                        {kehadiran === null && (
+                                            <p
+                                                suppressHydrationWarning
+                                                className="text-xs font-medium text-primary tabular-nums"
+                                            >
+                                                {belumBuka && bukaMs !== null
+                                                    ? `Hitung mundur pembukaan absensi: ${formatDurationMs(bukaMs - nowMs)}`
+                                                    : dalamJendela &&
+                                                        tutupMs !== null
+                                                      ? `Absensi sedang dibuka • Sisa waktu: ${formatDurationMs(tutupMs - nowMs)}`
+                                                      : sudahTutup
+                                                        ? 'Jendela waktu absensi telah berakhir.'
+                                                        : null}
+                                            </p>
+                                        )}
+                                    </>
+                                ) : sesiBerikutnya !== null ? (
+                                    <>
+                                        <p className="text-sm font-medium tabular-nums">
+                                            {formatSesiBerikutnyaWindow(
+                                                sesiBerikutnya,
+                                            )}
+                                        </p>
+                                        {kehadiran === null && (
+                                            <div className="space-y-0.5">
+                                                <p className="text-xs text-muted-foreground">
+                                                    Absensi tidak dijadwalkan
+                                                    untuk hari ini.
+                                                </p>
+                                                <p
+                                                    suppressHydrationWarning
+                                                    className="text-xs font-medium text-primary tabular-nums"
+                                                >
+                                                    {sesiBerikutnyaBukaMs !==
+                                                        null &&
+                                                    sesiBerikutnyaBukaMs > nowMs
+                                                        ? `Hitung mundur pembukaan sesi berikutnya: ${formatDurationMs(sesiBerikutnyaBukaMs - nowMs)}`
+                                                        : 'Waktu buka sesi berikutnya telah tiba. Muat ulang halaman untuk melakukan absensi.'}
+                                                </p>
+                                            </div>
+                                        )}
+                                    </>
+                                ) : (
+                                    <>
+                                        <p className="text-sm font-medium text-muted-foreground">
+                                            Tidak ada sesi berikutnya yang
+                                            dijadwalkan.
+                                        </p>
+                                        {kehadiran === null && (
+                                            <p className="text-xs text-muted-foreground">
+                                                Absensi tidak dijadwalkan untuk
+                                                hari ini.
+                                            </p>
+                                        )}
+                                    </>
                                 )}
                             </div>
                         </div>
