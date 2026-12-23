@@ -112,7 +112,8 @@ test('user without role cannot access the dashboard', function () {
 
     $response = $this->actingAs($user)->get(route('dashboard'));
 
-    $response->assertForbidden();
+    $response->assertRedirect(route('mahasiswa.dashboard'));
+    $this->actingAs($user)->get(route('mahasiswa.dashboard'))->assertForbidden();
     $this->assertAuthenticatedAs($user);
 });
 

@@ -41,12 +41,7 @@ Route::middleware(['auth'])->group(function () {
             return redirect()->route('admin.dashboard');
         }
 
-        if ($user->hasRole('mahasiswa')) {
-            return redirect()->route('mahasiswa.dashboard');
-        }
-
-        // Fallback: user without valid role
-        abort(403, 'Anda tidak memiliki akses ke dashboard.');
+        return redirect()->route('mahasiswa.dashboard');
     })->name('dashboard');
 
     // Dashboard & Modul Internal Manajemen
